@@ -1,10 +1,10 @@
 # MoviePilot Plugins（自定义插件仓库）
 
-MoviePilot 自定义插件仓库，发布家庭 NAS 上自己维护的插件（同时支持 MP v2 与 v3）。
+MoviePilot 自定义插件仓库，发布家庭 NAS 上自己维护的插件（**仅支持 MP v3**，v2 分支已冻结停止维护）。
 
 - GitHub：`https://github.com/metack567-stack/moviepilot-plugins`（public）
 - 仓库结构：
-  - `package.v2.json` + `plugins.v2/<插件名>/` —— MP v2 插件清单与源码
+  - `package.v2.json` + `plugins.v2/<插件名>/` —— MP v2 插件清单与源码（**已冻结在 1.7.11，只作历史存档，不再修改**）
   - `package.v3.json` + `plugins.v3/<插件名>/` —— MP v3 插件清单与源码（条目含 `system_version`；插件目录内含 `pyproject.toml` 依赖清单）
 - 同步位置：NAS `/vol1/1000/Docker/dev-workspace/projects/moviepilot-plugins/`
 
@@ -19,7 +19,7 @@ MoviePilot 自定义插件仓库，发布家庭 NAS 上自己维护的插件（�
 | 项 | 值 |
 |---|---|
 | 插件名 | 115网盘追更·Bt0磁力版 |
-| 版本 | 1.7.x（`plugin_version` 与 `package.v2.json` / `package.v3.json` 的 `version` 三处同步维护） |
+| 版本 | 1.7.x（`plugins.v3/.../__init__.py` 的 `plugin_version` 与 `package.v3.json` 的 `version` 两处同步） |
 | 容器路径 | `/app/app/plugins/p115strgmsubbt0/` |
 | 日志 | 容器内 `/config/logs/plugins/p115strgmsubbt0.log` |
 | cron | `30 2,10,18 * * *`（2:30 / 10:30 / 18:30） |
@@ -33,11 +33,26 @@ MoviePilot 自定义插件仓库，发布家庭 NAS 上自己维护的插件（�
 - 历史去重：bt0 提交后 7 天内跳过重复搜索
 - 影片落盘：115「最近接收/MP」，由 115 助手网盘整理自动入库
 
-**关键代码**（`plugins.v2/p115strgmsubbt0/handlers/`，v3 目录为同一份代码）：
+**关键代码**（`plugins.v3/p115strgmsubbt0/handlers/`；`plugins.v2/` 是 1.7.11 的历史存档，不再同步）：
 - `sync.py`：订阅同步主流程（离线回查/入库判定/完成订阅）
 - `search.py`：搜索源（pansou/bt0/hdhive）、剧集解析
 - `subscribe.py`：`check_and_finish_subscribe`（完成订阅封装）
 - `clients/bt0.py`：bt0 客户端与剧集集数解析
+
+---
+
+## 1.7.20 修复（2026-12-01，仅 plugins.v3）
+
+**问题**：日志长期刷 `接管态补锁：当前 MoviePilot 版本未持久化订阅 sites 字段，「仅115」接管实际不生效`，系统订阅无法被限制为仅走 115 通道（会照旧空跑站点搜索）。
+
+**根因**：插件自己的 bug，与 MP 版本无关。`SessionFactory()` 返回裸 Session（提交/回滚由调用方负责），而插件写的是 `with SessionFactory() as db:` —— 退出时只 `close` 不 `commit`，sites 写入被静默丢弃，DB 恒为 `null`；随后回读校验判失败，把 `_sites_lock_unsupported` 置 True 并永久停掉补锁。受影响四处写入：`apply_subscribe_sites_by_site_names`、`set_blocked_sites_only_115`、`set_sites_for_subscribe_only_115`、`set_sites_for_subscribe_by_names`。
+
+**修法**：
+- 新增 `_commit_or_rollback(db, err_prefix)`，四处写入显式 `commit()`，失败回滚并抛错（不再静默丢写）；
+- `_guess_sites_storage_format_from_rows` 跳过 `'null'` / 空 / `'[]'` 等历史脏值，避免把 JSON list 列误判成逗号串格式（写成 `"-1"` 而非 `[-1]`）；
+- 数据归一：6 条订阅原为字符串 `'null'`（非 SQL NULL），已改为 NULL。
+
+**验证**：重启后一个 5 分钟补锁周期内 6 条订阅 `sites` 由 `NULL` → `[-1]`，`未持久化` 告警 0 条。
 
 ---
 
@@ -81,7 +96,7 @@ MoviePilot 自定义插件仓库，发布家庭 NAS 上自己维护的插件（�
 - **package.v3.json 不是合法 JSON**：history 多个条目缺逗号，V3 插件市场读不到新版清单，也是容器长期停留旧版的原因之一，已修正并补齐 1.7.17 条目。
 - 另：系统通知渠道 telegram（TELEGRAM_CHAT_ID 指向 bot 自身）长期 403，已在 systemconfig.Notifications 中禁用，原值备份在 config/plugins_backup/Notifications-backup-*.json；企业微信/飞书等渠道不受影响。
 
-> 版本线说明：plugins.v2 仍停留在 1.7.11，本次只维护 V3 分支；改版本号只需同步 plugins.v3/.../__init__.py 的 plugin_version 与 package.v3.json 的 version 两处。
+> 版本线说明（2026-12-01 定格）：**V2 分支彻底停止维护**，`plugins.v2/` 与 `package.v2.json` 永久冻结在 1.7.11，仅作历史存档，不再接受任何代码或版本变更。后续所有改动只走 `plugins.v3/` + `package.v3.json`，改版本号只需同步 `plugin_version` 与 `package.v3.json` 的 `version` 两处。
 
 ## V3 支持（2026-10-11 新增）
 
@@ -99,10 +114,10 @@ NAS 上的 MoviePilot 已升级到 V3（容器名 `moviepilot-v3`，镜像 `jxxg
 ## 安装方式
 
 1. **插件市场（推荐）**：MoviePilot → 插件市场 → 添加自定义仓库 `https://github.com/metack567-stack/moviepilot-plugins` → 安装 P115StrgmSubBt0
-   （V3 走 `package.v3.json` + `plugins.v3/`；V2 走 `package.v2.json` + `plugins.v2/`）
+   （V3 走 `package.v3.json` + `plugins.v3/`；V2 清单已冻结在 1.7.11，不再更新）
 2. **手动部署（开发用）**：`docker cp plugins.v3/p115strgmsubbt0 moviepilot-v3:/app/app/plugins/` + `docker restart moviepilot-v3`
 
-> 注意：MP 按**版本号**检测更新；改代码必须同步升 `plugin_version` 和 `package.v2.json`/`package.v3.json` 的 `version`（共三处），否则 MP 看不到新版本。
+> 注意：MP 按**版本号**检测更新；改代码必须同步升 `plugin_version` 和 `package.v3.json` 的 `version`（**共两处**，v2 清单不再改动），否则 MP 看不到新版本。
 
 ---
 
@@ -110,14 +125,14 @@ NAS 上的 MoviePilot 已升级到 V3（容器名 `moviepilot-v3`，镜像 `jxxg
 
 ```
 1. 在 NAS 工作区改代码：
-   /vol1/1000/Docker/dev-workspace/projects/moviepilot-plugins/plugins.v2/p115strgmsubbt0/
-   （v3 目录为同一份代码的副本，改完一并同步）
+   /vol1/1000/Docker/dev-workspace/projects/moviepilot-plugins/plugins.v3/p115strgmsubbt0/
+   （只改 v3 目录；plugins.v2/ 已冻结，不再同步）
 2. 同步到容器：
    docker cp .../handlers/<文件> moviepilot-v3:/app/app/plugins/p115strgmsubbt0/handlers/
 3. 校验：docker exec moviepilot-v3 python3 -m py_compile ...（全文件）
 4. 重启：docker restart moviepilot-v3（插件重载生效）
 5. 验证：回读容器内文件 + 看插件日志无 ERROR
-6. 升版本：改 plugin_version + package.v2.json version + package.v3.json version（三处）
+6. 升版本：改 plugin_version + package.v3.json version（两处；v2 已冻结不碰）
 7. 提交：git add + commit + push（NAS 上 git 操作）
 ```
 

@@ -127,23 +127,6 @@ class SubscribeHandler:
     # ------------------ 站点写入增强 ------------------
 
     @staticmethod
-    def _commit_or_rollback(db, err_prefix: str) -> None:
-        """显式提交同步会话；失败则回滚并抛出，避免静默丢写。
-
-        SessionFactory() 返回的是裸 Session（with 退出只 close 不 commit），
-        插件早期代码忘了 commit，导致 sites 写入全部丢失。
-        """
-        try:
-            db.commit()
-        except Exception as e:
-            try:
-                db.rollback()
-            except Exception:
-                pass
-            logger.error(f"{err_prefix}：{e}")
-            raise
-
-    @staticmethod
     def _normalize_site_names(site_names: List[str]) -> List[str]:
         """标准化站点名称列表（去重并保持顺序）"""
         if not site_names:
@@ -188,19 +171,11 @@ class SubscribeHandler:
 
     @staticmethod
     def _guess_sites_storage_format_from_rows(rows: List[Any]) -> str:
-        # V3 的 subscribe.sites 是 JSON 列，正常应为 list；
-        # 历史脏值 'null' / '' / '[]' 不代表 str 存储格式，直接跳过，
-        # 只有确认为 "1,2,3" 这类逗号串时才按 str 写回。
         for v in rows:
+            if isinstance(v, str):
+                return "str"
             if isinstance(v, list):
                 return "list"
-            if isinstance(v, str):
-                raw = v.strip()
-                if raw in ("", "null", "None", "[]"):
-                    continue
-                parts = [p.strip() for p in raw.split(",") if p.strip()]
-                if parts and all(p.lstrip("-").isdigit() for p in parts):
-                    return "str"
         return "list"
 
     @staticmethod
@@ -269,7 +244,6 @@ class SubscribeHandler:
                 subscribe_oper.update(s.id, {"sites": value})
                 updated += 1
 
-            self._commit_or_rollback(db, f"{action_desc}：订阅 sites 提交失败")
             logger.info(f"{action_desc}：已更新 {updated} 个订阅（跳过 {excluded} 个排除订阅）")
             return site_ids_uniq
 
@@ -303,7 +277,6 @@ class SubscribeHandler:
                 subscribe_oper.update(s.id, {"sites": value})
                 updated += 1
 
-            self._commit_or_rollback(db, "已屏蔽系统订阅：订阅 sites 提交失败")
             logger.info(f"已屏蔽系统订阅：全量订阅仅115网盘（已更新 {updated} 个，跳过 {excluded} 个排除订阅）")
             return [site_id_115]
 
@@ -319,7 +292,6 @@ class SubscribeHandler:
             storage = self._guess_sites_storage_format_for_subscribe(db, int(subscribe_id))
             value = str(site_id_115) if storage == "str" else [site_id_115]
             SubscribeOper(db=db).update(int(subscribe_id), {"sites": value})
-            self._commit_or_rollback(db, f"已屏蔽系统订阅：新增订阅 sites 提交失败（subscribe_id={subscribe_id}）")
             logger.info(f"已屏蔽系统订阅：检测到新增订阅，准备拉回仅115（subscribe_id={subscribe_id}）")
             return [site_id_115]
 
@@ -355,6 +327,5 @@ class SubscribeHandler:
             storage = self._guess_sites_storage_format_for_subscribe(db, int(subscribe_id))
             value = ",".join(str(x) for x in site_ids_uniq) if storage == "str" else site_ids_uniq
             SubscribeOper(db=db).update(int(subscribe_id), {"sites": value})
-            self._commit_or_rollback(db, f"已恢复系统订阅：新增订阅 sites 提交失败（subscribe_id={subscribe_id}）")
             logger.info(f"已恢复系统订阅：新增订阅已同步窗口站点（subscribe_id={subscribe_id}）")
             return site_ids_uniq
