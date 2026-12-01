@@ -50,7 +50,7 @@ class P115StrgmSubBt0(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/cloud.png"
     # 插件版本
-    plugin_version = "1.7.20"
+    plugin_version = "1.7.21"
     # 插件作者
     plugin_author = "metack567-stack"
     # 作者主页
@@ -429,10 +429,11 @@ class P115StrgmSubBt0(_PluginBase):
                             cleared += 1
                     except Exception:
                         pass
+            self._commit_or_rollback(db, "已退出接管（无备份）：恢复 sites 提交失败")
             self.__update_config()
             msg = f"已退出接管：{cleared} 个订阅恢复为无限制（无备份可恢复，使用默认站点）"
             logger.info(f"{msg}（{reason or '时间到达接管结束'}）")
-            if self._notify:
+            if self._notify and cleared > 0:
                 import datetime as _dt
                 import pytz as _tz
                 _now = _dt.datetime.now(_tz.timezone(settings.TZ)).strftime("%H:%M")
@@ -467,9 +468,10 @@ class P115StrgmSubBt0(_PluginBase):
                                 cleared += 1
                     except Exception:
                         pass
+            self._commit_or_rollback(db, "已退出接管（备份污染）：恢复 sites 提交失败")
             self.__update_config()
             logger.info(f"已退出接管：{cleared} 个订阅恢复为无限制（备份被污染，使用默认站点）")
-            if self._notify:
+            if self._notify and cleared > 0:
                 import datetime as _dt
                 import pytz as _tz
                 _now = _dt.datetime.now(_tz.timezone(settings.TZ)).strftime("%H:%M")
@@ -498,6 +500,7 @@ class P115StrgmSubBt0(_PluginBase):
                     restored += 1
                 except Exception as e:
                     logger.warning(f"恢复订阅 {sid_str} 站点失败：{e}")
+            self._commit_or_rollback(db, f"已退出接管：恢复 {restored} 个订阅站点提交失败")
 
         self.del_data("subscribe_sites_backup")
         self._is_blocked = False
@@ -547,6 +550,15 @@ class P115StrgmSubBt0(_PluginBase):
           - 屏蔽态（block时段）→ 接管为仅 115 网盘
           - 都不在（缓冲时段）→ 保持现有状态不变
         """
+        # 没有任何真实 PT 站点时，给订阅限定 sites 对搜索毫无意义（系统订阅搜索本就会被跳过），
+        # 只做一次残留清理，之后直接跳过，避免每 5 分钟空转并反复推送「已退出接管」。
+        if not self._has_pt_sites():
+            if self._is_blocked or self._has_only_115_residue():
+                self._restore_and_exit_blocked(reason="无 PT 站点，退出接管")
+            else:
+                logger.debug("未配置 PT 站点，「仅115」接管跳过")
+            return
+
         if self._block_system_subscribe:
             # 屏蔽开启 → 始终接管
             if not self._is_blocked:
@@ -588,6 +600,45 @@ class P115StrgmSubBt0(_PluginBase):
                 else:
                     # 都不在（缓冲期 17:30~18:00）→ 保持现有状态不变
                     logger.debug("当前不在任何管控时段，保持现有状态不变")
+
+    # p115_restore_commit_fix
+    @staticmethod
+    def _commit_or_rollback(db, err_prefix: str) -> None:
+        """显式提交同步会话（SessionFactory 返回裸 Session，不 commit 就等于丢写）。"""
+        try:
+            db.commit()
+        except Exception as e:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            logger.error(f"{err_prefix}：{e}")
+            raise
+
+    def _has_pt_sites(self) -> bool:
+        """站点表中是否存在真实 PT 站点（id > 0）。只有 -1「115网盘」伪站点时视为没有。"""
+        try:
+            from app.db.site_oper import SiteOper
+            with SessionFactory() as db:
+                sites = SiteOper(db=db).list() or []
+            return any(int(getattr(s, "id", 0) or 0) > 0 for s in sites)
+        except Exception as e:
+            logger.debug(f"PT 站点探测失败（按有站点处理）：{e}")
+            return True
+
+    def _has_only_115_residue(self) -> bool:
+        """订阅里是否还残留 sites == [-1]。"""
+        try:
+            from app.db.subscribe_oper import SubscribeOper
+            with SessionFactory() as db:
+                for s in (SubscribeOper(db=db).list() or []):
+                    if self._is_subscribe_excluded(s.id):
+                        continue
+                    if str(getattr(s, "sites", "[]")) == "[-1]":
+                        return True
+        except Exception:
+            pass
+        return False
 
     @staticmethod
     def _sites_are_only_115(sites, site_id_115: int) -> bool:
