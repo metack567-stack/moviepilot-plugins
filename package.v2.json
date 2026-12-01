@@ -6,7 +6,7 @@
     "version": "1.7.11",
     "author": "metack567-stack",
     "level": 1,
-    "v2": true,
+    "v2": false,
     "v3": false,
     "release": true,
     "history": {

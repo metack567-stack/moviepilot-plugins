@@ -4,7 +4,7 @@ MoviePilot 自定义插件仓库，发布家庭 NAS 上自己维护的插件（*
 
 - GitHub：`https://github.com/metack567-stack/moviepilot-plugins`（public）
 - 仓库结构：
-  - `package.v2.json` + `plugins.v2/<插件名>/` —— MP v2 插件清单与源码（**已冻结在 1.7.11，只作历史存档，不再修改**）
+  - `package.v2.json` + `plugins.v2/<插件名>/` —— MP v2 旧索引（**已冻结在 1.7.11，条目标记 `"v2": false`，V2 端插件市场不再展示**；源码仅作历史存档）
   - `package.v3.json` + `plugins.v3/<插件名>/` —— MP v3 插件清单与源码（条目含 `system_version`；插件目录内含 `pyproject.toml` 依赖清单）
 - 同步位置：NAS `/vol1/1000/Docker/dev-workspace/projects/moviepilot-plugins/`
 
@@ -96,7 +96,7 @@ MoviePilot 自定义插件仓库，发布家庭 NAS 上自己维护的插件（*
 - **package.v3.json 不是合法 JSON**：history 多个条目缺逗号，V3 插件市场读不到新版清单，也是容器长期停留旧版的原因之一，已修正并补齐 1.7.17 条目。
 - 另：系统通知渠道 telegram（TELEGRAM_CHAT_ID 指向 bot 自身）长期 403，已在 systemconfig.Notifications 中禁用，原值备份在 config/plugins_backup/Notifications-backup-*.json；企业微信/飞书等渠道不受影响。
 
-> 版本线说明（2026-12-01 定格）：**V2 分支彻底停止维护**，`plugins.v2/` 与 `package.v2.json` 永久冻结在 1.7.11，仅作历史存档，不再接受任何代码或版本变更。后续所有改动只走 `plugins.v3/` + `package.v3.json`，改版本号只需同步 `plugin_version` 与 `package.v3.json` 的 `version` 两处。
+> 版本线说明（2026-12-01 定格）：**V2 分支彻底停止维护**。`plugins.v2/` 与 `package.v2.json` 永久冻结在 1.7.11，仅作历史存档，不再接受任何代码或版本变更；并且 `package.v2.json` 中该条目已置 `"v2": false` —— MP 后端 `is_plugin_info_compatible()` 对 `plugin_info.get("v2") is False` 直接拒绝，因此 V2 用户在插件市场既看不到也装不了这个旧版 1.7.11。后续所有改动只走 `plugins.v3/` + `package.v3.json`，改版本号只需同步 `plugin_version` 与 `package.v3.json` 的 `version` 两处。
 
 ## V3 支持（2026-10-11 新增）
 
