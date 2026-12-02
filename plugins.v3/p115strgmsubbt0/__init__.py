@@ -50,7 +50,7 @@ class P115StrgmSubBt0(_PluginBase):
     # 插件图标
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/cloud.png"
     # 插件版本
-    plugin_version = "1.7.21"
+    plugin_version = "1.7.22"
     # 插件作者
     plugin_author = "metack567-stack"
     # 作者主页
@@ -550,9 +550,10 @@ class P115StrgmSubBt0(_PluginBase):
           - 屏蔽态（block时段）→ 接管为仅 115 网盘
           - 都不在（缓冲时段）→ 保持现有状态不变
         """
-        # 没有任何真实 PT 站点时，给订阅限定 sites 对搜索毫无意义（系统订阅搜索本就会被跳过），
-        # 只做一次残留清理，之后直接跳过，避免每 5 分钟空转并反复推送「已退出接管」。
-        if not self._has_pt_sites():
+        # 「屏蔽系统订阅」显式开启时，按用户意愿全程接管（不看时段）。
+        # 仅在按时段模式（该开关关闭）且没有任何真实 PT 站点时跳过：
+        # 没有站点时给订阅限定 sites 对搜索毫无意义，只会每 5 分钟空转并反复推送「已退出接管」。
+        if not self._block_system_subscribe and not self._has_pt_sites():
             if self._is_blocked or self._has_only_115_residue():
                 self._restore_and_exit_blocked(reason="无 PT 站点，退出接管")
             else:
