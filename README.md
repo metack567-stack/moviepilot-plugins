@@ -141,6 +141,8 @@ NAS 上的 MoviePilot 已升级到 V3（容器名 `moviepilot-v3`，镜像 `jxxg
 2. **手动部署（开发用）**：`docker cp plugins.v3/p115strgmsubbt0 moviepilot-v3:/app/app/plugins/` + `docker restart moviepilot-v3`
 
 > 注意：MP 按**版本号**检测更新；改代码必须同步升 `plugin_version` 和 `package.v3.json` 的 `version`（**共两处**，v2 清单不再改动），否则 MP 看不到新版本。
+>
+> 注意：`package.v3.json` 的条**必须显式写 `"v3": true`**（建议同时 `"v2": false`）。MP v3 的 `is_plugin_info_compatible()` 在 `VERSION_FLAG=v3` 时只认显式 `true`，缺省会被判为不兼容而**静默丢条目**——表现为插件市场搜不到自己、也检测不到更新。
 
 ---
 
